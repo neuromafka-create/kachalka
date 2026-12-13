@@ -62,7 +62,7 @@ _configure_ssl_certs()
 
 
 # Номер в окне, в установщике и в README должен совпадать с этой строкой.
-APP_VERSION = "1.3.9"
+APP_VERSION = "1.3.10"
 _UPDATE_REPO = "neuromafka-create/kachalka"
 _UPDATE_API = f"https://api.github.com/repos/{_UPDATE_REPO}/releases/latest"
 _RELEASE_PREFIX = f"/{_UPDATE_REPO}/releases"
@@ -574,19 +574,31 @@ def _apply_js_solver(opts: dict[str, Any]) -> None:
     opts["remote_components"] = ["ejs:github"]
 
 
-# Мобильная страница отдаёт цельный mp4. Обычный клиент yt-dlp ссылку даёт, а файл режет 403.
-# Встроенный плеер — запасной: на части роликов он открывается, когда мобильная страница не открылась.
-_YOUTUBE_PLAYER_CLIENTS = ["mweb"]
-_YOUTUBE_FALLBACK_CLIENTS = ["web_embedded"]
+# Встроенный плеер отдаёт цельный mp4. Мобильная страница ссылку ещё рисует,
+# но CDN на неё отвечает 403 сразу, и с начала файла, и целиком.
+# Основной скрипт плеера роняет решатель подписи (addOnDisposeCallback),
+# и тогда у ролика не остаётся обычного файла. Телевизионная копия того же
+# плеера подпись считает.
+_YOUTUBE_PLAYER_CLIENTS = ["web_embedded"]
+_YOUTUBE_FALLBACK_CLIENTS = ["mweb"]
+_YOUTUBE_PLAYER_JS_VARIANT = "tv"
+
+
+def _youtube_extractor_args(player_clients: list[str]) -> dict[str, list[str]]:
+    """Клиент плеера и копия скрипта, которой ещё считается подпись."""
+    return {
+        "player_client": list(player_clients),
+        "player_js_variant": [_YOUTUBE_PLAYER_JS_VARIANT],
+    }
 
 
 def _youtube_retry_plan(
     cookie_file: Path | None,
     saved: list[Path],
 ) -> list[tuple[Path | None, list[str]]]:
-    """Повтор, если мобильная страница не отдала файл.
+    """Повтор, если встроенный плеер не отдал файл.
 
-    Сначала сохранённый вход той же страницей, затем встроенный плеер.
+    Сначала сохранённый вход тем же плеером, затем мобильная страница.
     """
     plans: list[tuple[Path | None, list[str]]] = []
     if cookie_file is None:
@@ -1507,7 +1519,10 @@ def _ydl_opts(
     if player_clients:
         # Значения extractor_args — всегда списки строк.
         # continuedl выключен: оборванный первый файл нельзя докачивать другим клиентом.
-        opts["extractor_args"] = {"youtube": {"player_client": list(player_clients)}}
+        youtube_args: dict[str, list[str]] = {"player_client": list(player_clients)}
+        if for_youtube:
+            youtube_args = _youtube_extractor_args(player_clients)
+        opts["extractor_args"] = {"youtube": youtube_args}
         opts["continuedl"] = False
 
     return opts
@@ -1648,8 +1663,8 @@ def _do_download(
         try:
             info, path = _run(use_file=use_file, use_browser=None)
         except Exception as first_exc:  # noqa: BLE001
-            # Мобильная страница иногда упирается в «не робот» или 403.
-            # Тогда пробуем сохранённый вход и встроенный плеер.
+            # Встроенный плеер иногда упирается в «не робот» или 403.
+            # Тогда пробуем сохранённый вход и мобильную страницу.
             if _is_youtube_url(url) and _youtube_needs_fallback(first_exc):
                 saved = (
                     []
@@ -2238,7 +2253,7 @@ def _quiet_ydl_opts(
         opts["http_headers"] = dict(_HTTP_HEADERS)
     else:
         opts["extractor_args"] = {
-            "youtube": {"player_client": list(_YOUTUBE_PLAYER_CLIENTS)}
+            "youtube": _youtube_extractor_args(_YOUTUBE_PLAYER_CLIENTS)
         }
     _apply_js_solver(opts)
     if (FFMPEG_BIN / "ffmpeg.exe").exists():

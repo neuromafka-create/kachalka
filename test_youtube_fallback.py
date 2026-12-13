@@ -87,7 +87,11 @@ class YoutubeFallbackTests(unittest.TestCase):
         self.assertNotIn("http_headers", youtube)
         self.assertEqual(
             youtube["extractor_args"]["youtube"]["player_client"],
-            ["mweb"],
+            ["web_embedded"],
+        )
+        self.assertEqual(
+            youtube["extractor_args"]["youtube"]["player_js_variant"],
+            ["tv"],
         )
         self.assertFalse(youtube["continuedl"])
         self.assertNotIn("extractor_args", other)
@@ -101,24 +105,24 @@ class YoutubeFallbackTests(unittest.TestCase):
         self.assertIn("403", text)
         self.assertNotIn("доступ запрещён", text)
 
-    def test_saved_login_is_tried_before_the_embedded_player(self) -> None:
+    def test_saved_login_is_tried_before_the_mobile_page(self) -> None:
         jar = Path(r"C:\cookies\yandex.txt")
         self.assertEqual(
             app._youtube_retry_plan(None, [jar]),
-            [(jar, ["mweb"]), (jar, ["web_embedded"])],
+            [(jar, ["web_embedded"]), (jar, ["mweb"])],
         )
 
-    def test_cookies_already_in_use_try_the_embedded_player(self) -> None:
+    def test_cookies_already_in_use_try_the_mobile_page(self) -> None:
         jar = Path(r"C:\cookies\cookies.txt")
         self.assertEqual(
             app._youtube_retry_plan(jar, [Path(r"C:\cookies\yandex.txt")]),
-            [(jar, ["web_embedded"])],
+            [(jar, ["mweb"])],
         )
 
-    def test_without_cookies_the_embedded_player_is_still_tried(self) -> None:
+    def test_without_cookies_the_mobile_page_is_still_tried(self) -> None:
         self.assertEqual(
             app._youtube_retry_plan(None, []),
-            [(None, ["web_embedded"])],
+            [(None, ["mweb"])],
         )
 
     def test_android_client_is_a_fresh_download(self) -> None:
